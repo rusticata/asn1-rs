@@ -126,6 +126,72 @@ fn from_ber_relative_oid() {
 }
 
 #[test]
+fn from_ber_oid_truncated_subidentifier() {
+    // 06 02 2a 81: the last sub-identifier does not end (X.690 8.19.2).
+    let res = Oid::from_ber(&hex!("06 02 2a 81")).map(|(_, oid)| oid.to_id_string());
+    assert_eq!(
+        res,
+        Err(nom::Err::Error(Error::InvalidValue {
+            tag: Tag::Oid,
+            msg: "invalid sub-identifier encoding".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn from_ber_oid_nonminimal_subidentifier() {
+    // 06 03 2a 80 01: a sub-identifier starts with 0x80 (X.690 8.19.2).
+    let res = Oid::from_ber(&hex!("06 03 2a 80 01")).map(|(_, oid)| oid.to_id_string());
+    assert_eq!(
+        res,
+        Err(nom::Err::Error(Error::InvalidValue {
+            tag: Tag::Oid,
+            msg: "invalid sub-identifier encoding".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn from_ber_relative_oid_truncated_subidentifier() {
+    let res = Oid::from_ber_relative(&hex!("0d 02 01 81")).map(|(_, oid)| oid.to_id_string());
+    assert_eq!(
+        res,
+        Err(nom::Err::Error(Error::InvalidValue {
+            tag: Tag::RelativeOid,
+            msg: "invalid sub-identifier encoding".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn from_ber_relative_oid_nonminimal_subidentifier() {
+    let res = Oid::from_ber_relative(&hex!("0d 03 01 80 01")).map(|(_, oid)| oid.to_id_string());
+    assert_eq!(
+        res,
+        Err(nom::Err::Error(Error::InvalidValue {
+            tag: Tag::RelativeOid,
+            msg: "invalid sub-identifier encoding".to_string(),
+        }))
+    );
+}
+
+#[test]
+fn from_ber_oid_valid_multioctet() {
+    // 16384 encodes as 81 80 00. The 0x80 continues that sub-identifier.
+    let expected = Oid::from(&[1, 2, 16_384]).unwrap();
+    let (rem, oid) = Oid::from_ber(&hex!("06 04 2a 81 80 00")).expect("parsing failed");
+    assert!(rem.is_empty());
+    assert_eq!(oid, expected);
+    assert_eq!(oid.to_id_string(), "1.2.16384");
+
+    let expected = Oid::from(&[1, 2, 128]).unwrap();
+    let (rem, oid) = Oid::from_ber(&hex!("06 03 2a 81 00")).expect("parsing failed");
+    assert!(rem.is_empty());
+    assert_eq!(oid, expected);
+    assert_eq!(oid.to_id_string(), "1.2.128");
+}
+
+#[test]
 fn from_ber_length_incomplete() {
     let input = &hex!("30");
     let res = u8::from_ber(input).expect_err("parsing should have failed");

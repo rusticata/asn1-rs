@@ -53,13 +53,39 @@ impl<'i> BerParser<'i> for Oid<'i> {
         // Encoding shall be primitive (X.690: 8.19.1)
         header.assert_primitive_input(&input).map_err(Err::Error)?;
 
-        // Each sub-identifier is represented as a series of (one or more) octets (X.690: 8.19.2)
-        if input.is_empty() {
-            return Err(BerError::nom_err_input(&input, InnerError::InvalidLength));
-        }
+        // X.690 8.19.2 applies to BER and DER: contents are a non-empty list of
+        // sub-identifiers, the last octet completes one, and none starts with 0x80.
+        validate_subidentifiers(input.as_bytes2(), header.tag())
+            .map_err(|e| BerError::nom_err_input(&input, e))?;
 
         let (rem, data) = input.take_split(input.len());
         Ok((rem, Oid::new(Cow::Borrowed(data.as_bytes2()))))
+    }
+}
+
+/// OBJECT IDENTIFIER and RELATIVE-OID contents (X.690 8.19.2).
+///
+/// The contents octets are a non-empty list of sub-identifiers. Bit 8 of the
+/// last octet is clear, and a sub-identifier does not start with `0x80`.
+pub(super) fn validate_subidentifiers(content: &[u8], tag: Tag) -> Result<(), InnerError> {
+    if content.is_empty() {
+        return Err(InnerError::InvalidLength);
+    }
+
+    let invalid = || InnerError::invalid_value(tag, "invalid sub-identifier encoding");
+    // `at_start` is true for the first octet and for the octet after one whose bit 8 is clear.
+    let mut at_start = true;
+    for &octet in content {
+        if at_start && octet == 0x80 {
+            return Err(invalid());
+        }
+        at_start = octet & 0x80 == 0;
+    }
+    // The final octet must end a sub-identifier. `at_start` reflects that octet.
+    if at_start {
+        Ok(())
+    } else {
+        Err(invalid())
     }
 }
 
@@ -302,6 +328,8 @@ impl<'a> Oid<'a> {
         let (rem, any) = Any::from_ber(bytes)?;
         any.header.assert_primitive()?;
         any.header.assert_tag(Tag::RelativeOid)?;
+        validate_subidentifiers(any.data.as_bytes2(), Tag::RelativeOid)
+            .map_err(|e| Err::Error(Error::from(e)))?;
         let asn1 = Cow::Borrowed(any.data.as_bytes2());
         Ok((rem, Oid::new_relative(asn1)))
     }
@@ -310,6 +338,8 @@ impl<'a> Oid<'a> {
         let (rem, any) = Any::from_der(bytes)?;
         any.header.assert_tag(Tag::RelativeOid)?;
         Self::check_constraints(&any)?;
+        validate_subidentifiers(any.data.as_bytes2(), Tag::RelativeOid)
+            .map_err(|e| Err::Error(Error::from(e)))?;
         let asn1 = Cow::Borrowed(any.data.as_bytes2());
         Ok((rem, Oid::new_relative(asn1)))
     }
