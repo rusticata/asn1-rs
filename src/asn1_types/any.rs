@@ -307,6 +307,7 @@ impl<'a> Any<'a> {
     /// Attempt to convert object to `Oid` (ASN.1 type: `RELATIVE-OID`).
     pub fn relative_oid(self) -> Result<Oid<'a>> {
         self.header.assert_tag(Tag::RelativeOid)?;
+        super::oid::validate_subidentifiers(self.data.as_bytes2(), Tag::RelativeOid)?;
         let asn1 = Cow::Borrowed(self.data.into_bytes());
         Ok(Oid::new_relative(asn1))
     }
@@ -355,6 +356,7 @@ impl<'a> Any<'a> {
     /// Attempt to create ASN.1 type `RELATIVE-OID` from this object.
     pub fn as_relative_oid(&'a self) -> Result<Oid<'a>> {
         self.header.assert_tag(Tag::RelativeOid)?;
+        super::oid::validate_subidentifiers(self.data.as_bytes2(), Tag::RelativeOid)?;
         let asn1 = Cow::Borrowed(self.data.as_bytes2());
         Ok(Oid::new_relative(asn1))
     }
