@@ -58,7 +58,7 @@ impl ASN1DateTime {
     fn to_time_datetime(
         &self,
     ) -> core::result::Result<OffsetDateTime, time::error::ComponentRange> {
-        use std::convert::TryFrom;
+        use core::convert::TryFrom;
         use time::{Date, Month, PrimitiveDateTime, Time, UtcOffset};
 
         let month = Month::try_from(self.month)?;

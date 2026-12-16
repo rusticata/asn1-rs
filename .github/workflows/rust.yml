@@ -55,6 +55,7 @@ jobs:
           - --features=bigint,serialize,debug
           - --features=bigint,serialize,trace
           - --no-default-features
+          - --no-default-features --features=datetime
     steps:
       - uses: actions/checkout@v7
       - name: Install stable toolchain
