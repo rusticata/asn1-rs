@@ -70,9 +70,9 @@ where
         if !T::accept_tag(header.tag) {
             return Ok((input, None));
         }
-        let (rem, data) =
-            BerMode::get_object_content(header, input, MAX_RECURSION).map_err(Err::convert)?;
-        let (_, obj) = T::from_ber_content(header, data).map_err(Err::convert)?;
+        // `input` is the object content: it must not be extracted a second time, since the
+        // end-of-content marker of indefinite length objects has already been removed
+        let (rem, obj) = T::from_ber_content(header, input)?;
         Ok((rem, Some(obj)))
     }
 }
@@ -114,9 +114,9 @@ where
         if !T::accept_tag(header.tag) {
             return Ok((input, None));
         }
-        let (rem, data) =
-            BerMode::get_object_content(header, input, MAX_RECURSION).map_err(Err::convert)?;
-        let (_, obj) = T::from_der_content(header, data).map_err(Err::convert)?;
+        // `input` is the object content: it must not be extracted a second time, since the
+        // end-of-content marker of indefinite length objects has already been removed
+        let (rem, obj) = T::from_der_content(header, input)?;
         Ok((rem, Some(obj)))
     }
 }
@@ -242,7 +242,7 @@ const _: () = {
 mod tests {
     use hex_literal::hex;
 
-    use crate::BerParser;
+    use crate::{BerParser, DerParser, OctetString, Sequence};
 
     #[test]
     fn check_optional() {
@@ -261,5 +261,30 @@ mod tests {
         // dbg!(&res);
         assert!(!rem.is_empty());
         assert!(res.is_none());
+    }
+
+    #[test]
+    fn check_optional_indefinite_length() {
+        // object with indefinite length, followed by another object
+        let input: &[u8] = &hex! {"3080 020101 0000 0101ff"};
+        let (rem, res) = <Option<Sequence>>::parse_ber(input.into()).expect("parsing failed");
+        assert_eq!(rem.as_bytes2(), &hex! {"0101ff"});
+        assert_eq!(res.unwrap().as_ref(), &hex! {"020101"});
+
+        // constructed string
+        let input: &[u8] = &hex! {"2480 0401aa 0401bb 0000"};
+        let (rem, res) = <Option<OctetString>>::parse_ber(input.into()).expect("parsing failed");
+        assert!(rem.is_empty());
+        assert_eq!(res.unwrap().as_ref(), &hex! {"aabb"});
+
+        // nested
+        let input: &[u8] = &hex! {"3080 3080 020101 0000 0000"};
+        let (rem, res) = <Option<Vec<Vec<u32>>>>::parse_ber(input.into()).expect("parsing failed");
+        assert!(rem.is_empty());
+        assert_eq!(res, Some(vec![vec![1]]));
+
+        // indefinite length is still rejected in DER
+        let input: &[u8] = &hex! {"3080 020101 0000"};
+        let _ = <Option<Sequence>>::parse_der(input.into()).expect_err("indefinite length");
     }
 }
