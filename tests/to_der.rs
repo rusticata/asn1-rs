@@ -60,6 +60,13 @@ fn to_der_length_long() {
 }
 
 #[test]
+#[allow(deprecated)]
+fn to_der_len_includes_header() {
+    assert_eq!(4u32.to_der_len(), Ok(3));
+    assert_eq!(vec![1u32, 2].to_der_len(), Ok(8));
+}
+
+#[test]
 fn to_der_tag() {
     let mut encoder = BerGenericEncoder::new();
     // short tag, UNIVERSAL
