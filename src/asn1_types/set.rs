@@ -468,6 +468,8 @@ const _: () = {
 impl Set<'_> {
     /// Attempt to create a `Set` from an iterator over serializable objects (to DER)
     ///
+    /// Encoded objects are stored in ascending order, as required by DER.
+    ///
     /// # Examples
     ///
     /// ```
@@ -484,10 +486,7 @@ impl Set<'_> {
         T: Tagged,
     {
         let mut v = Vec::new();
-        for item in it {
-            let item_v = <T as ToDer>::to_der_vec(&item)?;
-            v.extend_from_slice(&item_v);
-        }
+        der_write_set_of(it, &mut v)?;
         Ok(Set {
             content: Cow::Owned(v),
         })

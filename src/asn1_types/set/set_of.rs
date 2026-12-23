@@ -235,7 +235,7 @@ const _: () = {
         }
 
         fn der_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
-            self.items.der_write_content(target)
+            der_write_set_of(self.items.iter(), target)
         }
 
         fn der_tag_info(&self) -> (Class, bool, Tag) {
@@ -243,3 +243,22 @@ const _: () = {
         }
     }
 };
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use hex_literal::hex;
+
+    use crate::{SetOf, ToBer, ToDer};
+
+    #[test]
+    fn toder_set_of_order() {
+        // items are sorted by encoded value (X.690: 11.6)
+        let set = SetOf::new(vec![300u32, 2, 1, 2]);
+        let v = set.to_der_vec().expect("serialization failed");
+        assert_eq!(&v, &hex!("31 0d 020101 020102 020102 0202012c"));
+
+        // BER does not require sorting
+        let v = set.to_ber_vec().expect("serialization failed");
+        assert_eq!(&v, &hex!("31 0d 0202012c 020102 020101 020102"));
+    }
+}

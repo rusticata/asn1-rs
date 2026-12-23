@@ -154,10 +154,7 @@ const _: () = {
         }
 
         fn der_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
-            self.iter().try_fold(0, |acc, t| {
-                let sz = t.der_encode(target)?;
-                Ok(acc + sz)
-            })
+            der_write_set_of(self.iter(), target)
         }
 
         fn der_tag_info(&self) -> (Class, bool, Tag) {
@@ -198,5 +195,10 @@ mod tests {
         let v = h.to_der_vec().expect("could not serialize");
         let (_, h2) = SetOf::<u32>::from_der(&v).unwrap();
         assert!(h.iter().eq(h2.iter()));
+
+        // items are sorted by encoded value, not by value
+        let h: BTreeSet<i32> = [-1, 1].iter().copied().collect();
+        let v = h.to_der_vec().expect("could not serialize");
+        assert_eq!(&v, &hex! {"31 06 02 01 01 02 01 ff"});
     }
 }

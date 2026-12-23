@@ -152,10 +152,7 @@ where
     }
 
     fn der_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
-        self.iter().try_fold(0, |acc, t| {
-            let sz = t.der_encode(target)?;
-            Ok(acc + sz)
-        })
+        der_write_set_of(self.iter(), target)
     }
 
     fn der_tag_info(&self) -> (Class, bool, Tag) {
@@ -192,6 +189,8 @@ mod tests {
         assert_eq!(h.der_content_len(), Length::Definite(6));
         let v = h.to_der_vec().expect("could not serialize");
         let (_, h2) = SetOf::<u32>::from_der(&v).unwrap();
-        assert!(h.iter().eq(h2.iter()));
+        assert_eq!(h, h2.iter().copied().collect());
+        // items are sorted, whatever the iteration order
+        assert_eq!(&v, input);
     }
 }
