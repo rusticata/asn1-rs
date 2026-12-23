@@ -170,13 +170,13 @@ pub fn ber_tag_length(tag: Tag) -> usize {
 pub fn ber_length_length(length: Length) -> Result<usize, InnerError> {
     match length {
         Length::Indefinite => Ok(1),
-        Length::Definite(l) => match l {
-            0..=0x7f => Ok(1),
-            0x80..=0xff => Ok(2),
-            0x100..=0xffff => Ok(3),
-            0x1_0000..=0xffff_ffff => Ok(4),
-            _ => Err(InnerError::InvalidLength),
-        },
+        // short form
+        Length::Definite(0..=0x7f) => Ok(1),
+        // long form: one byte for the number of length bytes, followed by the length bytes
+        Length::Definite(l) => {
+            let num_bits = (usize::BITS - l.leading_zeros()) as usize;
+            Ok(1 + (num_bits + 7) / 8)
+        }
     }
 }
 
@@ -209,4 +209,29 @@ where
     IT: Iterator<Item = &'a T>,
 {
     iter.map(|t| t.ber_total_len()).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn length_length_matches_encoder() {
+        let mut lengths = vec![Length::Indefinite, Length::Definite(0)];
+        for bit in 0..usize::BITS {
+            let l = 1usize << bit;
+            lengths.push(Length::Definite(l - 1));
+            lengths.push(Length::Definite(l));
+        }
+        lengths.push(Length::Definite(usize::MAX));
+
+        for length in lengths {
+            let mut v = Vec::new();
+            let sz = Primitive::<0>::new()
+                .write_length(length, &mut v)
+                .expect("serialization failed");
+            assert_eq!(sz, v.len());
+            assert_eq!(ber_length_length(length), Ok(sz), "{:?}", length);
+        }
+    }
 }
