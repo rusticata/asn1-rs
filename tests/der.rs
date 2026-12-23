@@ -29,6 +29,46 @@ fn from_der_any_into() {
 }
 
 #[test]
+fn from_der_any_into_unexpected_tag() {
+    // The contents octets of this OCTET STRING are also valid contents for other types
+    let input = &hex!("04 02 2a 03");
+    let (_, any) = Any::from_der(input).expect("parsing failed");
+    let expected = Error::unexpected_tag(None, Tag::OctetString);
+    assert!(any.as_octetstring().is_ok());
+    assert_eq!(any.as_oid(), Err(expected.clone()));
+    assert_eq!(any.as_integer(), Err(expected.clone()));
+    assert_eq!(any.as_u32(), Err(expected.clone()));
+    assert_eq!(any.as_str(), Err(expected.clone()));
+    assert_eq!(any.clone().oid(), Err(expected.clone()));
+    assert_eq!(any.clone().integer(), Err(expected.clone()));
+    assert_eq!(any.clone().u32(), Err(expected.clone()));
+    assert_eq!(any.str(), Err(expected));
+}
+
+#[test]
+fn from_der_any_as_oid_unexpected_tag() {
+    // INTEGER, NULL, SEQUENCE and [0] IMPLICIT
+    for input in [
+        &hex!("02 02 2a 03") as &[u8],
+        &hex!("05 00"),
+        &hex!("30 03 02 01 01"),
+        &hex!("80 02 2a 03"),
+    ] {
+        let (_, any) = Any::from_der(input).expect("parsing failed");
+        assert_eq!(
+            any.as_oid(),
+            Err(Error::unexpected_tag(None, any.tag())),
+            "{input:02x?}"
+        );
+    }
+    // OBJECT IDENTIFIER and RELATIVE-OID are both accepted
+    for input in [&hex!("06 02 2a 03"), &hex!("0d 02 2a 03")] {
+        let (_, any) = Any::from_der(input).expect("parsing failed");
+        assert!(any.as_oid().is_ok(), "{:02x?}", input);
+    }
+}
+
+#[test]
 fn from_der_bitstring() {
     //
     // correct DER encoding
