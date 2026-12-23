@@ -61,14 +61,21 @@ impl<'i> BerParser<'i> for BmpString<'i> {
     ) -> IResult<Input<'i>, Self, Self::Error> {
         // Encoding shall either be primitive or constructed (X.690: 8.20)
         let (rem, data) = if header.is_constructed() {
-            let (rem, data) = input.take_split(input.len());
-            (rem, Cow::Borrowed(data.as_bytes2()))
-        } else {
+            // segments are encoded as OCTET STRING (X.690: 8.21)
             let (rem, s) =
                 parse_ber_segmented::<OctetString>(header, input, OCTETSTRING_MAX_RECURSION)?;
-            let s = s.into_cow();
-            (rem, s)
+            (rem, s.into_cow())
+        } else {
+            let (rem, data) = input.take_split(input.len());
+            (rem, Cow::Borrowed(data.as_bytes2()))
         };
+
+        if data.len() % 2 != 0 {
+            return Err(BerError::nom_err_input(
+                &rem,
+                InnerError::StringInvalidCharset,
+            ));
+        }
 
         // read slice as big-endian UTF-16 string
         let v = data
@@ -76,7 +83,6 @@ impl<'i> BerParser<'i> for BmpString<'i> {
             .chunks(2)
             .map(|s| match s {
                 [a, b] => ((*a as u16) << 8) | (*b as u16),
-                [a] => *a as u16,
                 _ => unreachable!(),
             })
             .collect::<Vec<_>>();
@@ -184,6 +190,35 @@ mod tests {
         let (rem, result) = BmpString::parse_der(input.into()).expect("parsing failed");
         assert!(rem.is_empty());
         assert_eq!(result.as_ref(), "User");
+    }
+
+    #[test]
+    fn parse_ber_bmpstring_constructed() {
+        // a character can be split between segments
+        let input = &hex!("3e 0a 0403 005500 0403 730065");
+        let (rem, result) = BmpString::parse_ber(input.into()).expect("parsing failed");
+        assert!(rem.is_empty());
+        assert_eq!(result.as_ref(), "Use");
+        // indefinite length
+        let input = &hex!("3e 80 0402 0055 0402 0073 0000");
+        let (rem, result) = BmpString::parse_ber(input.into()).expect("parsing failed");
+        assert!(rem.is_empty());
+        assert_eq!(result.as_ref(), "Us");
+        // constructed is not allowed in DER
+        let input = &hex!("3e 04 0402 0055");
+        let _ = BmpString::parse_der(input.into()).expect_err("constructed");
+    }
+
+    #[test]
+    fn parse_bmpstring_length() {
+        // empty string
+        let input = &hex!("1e 00");
+        let (rem, result) = BmpString::parse_der(input.into()).expect("parsing failed");
+        assert!(rem.is_empty());
+        assert_eq!(result.as_ref(), "");
+        // incomplete last character
+        let input = &hex!("1e 03 0055 73");
+        let _ = BmpString::parse_ber(input.into()).expect_err("odd length");
     }
 
     #[cfg(feature = "std")]
