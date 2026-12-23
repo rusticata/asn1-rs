@@ -113,8 +113,12 @@ pub fn encode_int(input: TokenStream) -> TokenStream {
 fn impl_encode_int(lit: LitInt) -> Result<TokenStream, Error> {
     let value = lit.base10_parse::<u64>()?;
 
-    let bytes = value.to_be_bytes();
-    let v: Vec<_> = bytes.iter().skip_while(|&c| *c == 0).collect();
+    // Minimal two's complement representation (X.690: 8.3)
+    // The first bit is the sign: a leading zero byte is required if this bit is set, and 0 is
+    // encoded as one byte
+    let len = 1 + (u64::BITS - value.leading_zeros()) as usize / 8;
+    let bytes = u128::from(value).to_be_bytes();
+    let v = &bytes[bytes.len() - len..];
 
     let mut s = String::with_capacity(2 + 6 * v.len());
     s.push('[');

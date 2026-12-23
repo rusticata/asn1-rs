@@ -672,7 +672,7 @@ const _: () = {
 ///
 /// - `int!(1234)`: Create a const expression for the corresponding `Integer<'static>`
 /// - `int!(raw 1234)`: Return the DER encoded form as a byte array (hex-encoded, big-endian
-///   representation from the integer, with leading zeroes removed).
+///   representation from the integer, with the minimal number of bytes).
 ///
 /// # Examples
 ///
@@ -947,6 +947,9 @@ mod tests {
     fn declare_int() {
         let int = super::int!(1234);
         assert_eq!(int.try_into(), Ok(1234));
+        assert_eq!(super::int!(0).as_i64(), Ok(0));
+        assert_eq!(super::int!(200).as_i64(), Ok(200));
+        assert_eq!(super::int!(65535), super::Integer::from(65535u32));
     }
 
     #[test]
