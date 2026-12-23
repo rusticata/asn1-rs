@@ -139,15 +139,8 @@ impl GeneralizedTime {
         }
         let tz = match rem {
             [b'Z'] => ASN1TimeZone::Z,
-            [b'+', h1, h2, m1, m2] => {
-                let hh = decode_decimal(Self::TAG, *h1, *h2)?;
-                let mm = decode_decimal(Self::TAG, *m1, *m2)?;
-                ASN1TimeZone::Offset(hh as i8, mm as i8)
-            }
-            [b'-', h1, h2, m1, m2] => {
-                let hh = decode_decimal(Self::TAG, *h1, *h2)?;
-                let mm = decode_decimal(Self::TAG, *m1, *m2)?;
-                ASN1TimeZone::Offset(-(hh as i8), mm as i8)
+            [sign @ (b'+' | b'-'), h1, h2, m1, m2] => {
+                decode_offset(Self::TAG, *sign == b'-', [*h1, *h2, *m1, *m2])?
             }
             _ => return Err(Self::TAG.invalid_value("malformed time string: no time zone")),
         };
@@ -252,7 +245,7 @@ impl fmt::Display for GeneralizedTime {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let dt = &self.0;
         let fsec = match self.0.millisecond {
-            Some(v) => format!(".{v}"),
+            Some(v) => format!(".{v:03}"),
             None => String::new(),
         };
         match dt.tz {
@@ -267,7 +260,7 @@ impl fmt::Display for GeneralizedTime {
                 dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, fsec
             ),
             ASN1TimeZone::Offset(hh, mm) => {
-                let (s, hh) = if hh > 0 { ('+', hh) } else { ('-', -hh) };
+                let (s, hh, mm) = split_offset(hh, mm);
                 write!(
                     f,
                     "{:04}-{:02}-{:02} {:02}:{:02}:{:02}{}{}{:02}{:02}",
@@ -304,6 +297,17 @@ impl Tagged for GeneralizedTime {
 const _: () = {
     use std::io::Write;
 
+    impl GeneralizedTime {
+        /// Return the fractional part as encoded in DER: with the decimal point, without trailing
+        /// zeros, and empty if equal to 0 (X.690 section 11.7.3)
+        fn fractional_part(&self) -> String {
+            match self.0.millisecond {
+                None | Some(0) => String::new(),
+                Some(v) => format!(".{v:03}").trim_end_matches('0').to_string(),
+            }
+        }
+    }
+
     impl ToBer for GeneralizedTime {
         type Encoder = Primitive<{ Tag::GeneralizedTime.0 }>;
 
@@ -314,33 +318,23 @@ const _: () = {
             // - (variable) the fractional part, without trailing zeros, with a point "."
             // - 1 for the character Z in DER (X.690 section 11.7.1)
             // data length: 15 + fractional part
-            let num_digits = match self.0.millisecond {
-                None => 0,
-                Some(v) => 1 + v.to_string().len(),
-            };
-
-            Length::Definite(15 + num_digits)
+            Length::Definite(15 + self.fractional_part().len())
         }
 
         fn ber_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
-            let fractional = match self.0.millisecond {
-                None => "".to_string(),
-                Some(v) => format!(".{v}"),
+            // year is encoded with 4 digits
+            let dt = match self.0.to_utc() {
+                Some(dt) if dt.year <= 9999 => dt,
+                _ => return Err(Self::TAG.invalid_value("year out of range").into()),
             };
-            let num_digits = fractional.len();
+            let fractional = self.fractional_part();
             write!(
                 target,
                 "{:04}{:02}{:02}{:02}{:02}{:02}{}Z",
-                self.0.year,
-                self.0.month,
-                self.0.day,
-                self.0.hour,
-                self.0.minute,
-                self.0.second,
-                fractional,
+                dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second, fractional,
             )?;
             // write_fmt returns (), see above for length value
-            Ok(15 + num_digits)
+            Ok(15 + fractional.len())
         }
 
         fn ber_tag_info(&self) -> (Class, bool, Tag) {
@@ -406,7 +400,7 @@ mod tests {
     mod tests_std {
         use hex_literal::hex;
 
-        use crate::{ASN1DateTime, ASN1TimeZone, GeneralizedTime, ToBer};
+        use crate::{ASN1DateTime, ASN1TimeZone, FromDer, GeneralizedTime, ToBer, ToDer};
 
         #[test]
         fn tober_generalizedtime() {
@@ -425,6 +419,84 @@ mod tests {
             time.ber_encode(&mut v).expect("serialization failed");
             let expected = &[&hex!("18 13") as &[u8], b"19991231235959.123Z"].concat();
             assert_eq!(&v, expected);
+        }
+
+        #[test]
+        fn tober_generalizedtime_fraction() {
+            // (milliseconds, encoded fraction, displayed fraction)
+            let tests = [
+                (0, "", ".000"),
+                (5, ".005", ".005"),
+                (50, ".05", ".050"),
+                (120, ".12", ".120"),
+                (500, ".5", ".500"),
+                (999, ".999", ".999"),
+            ];
+            for (ms, encoded, displayed) in tests.iter() {
+                let datetime =
+                    ASN1DateTime::new(1999, 12, 31, 23, 59, 59, Some(*ms), ASN1TimeZone::Z);
+                let time = GeneralizedTime::new(datetime);
+                let v = time.to_der_vec().expect("serialization failed");
+                assert_eq!(usize::from(v[1]), v.len() - 2);
+                assert_eq!(&v[2..], format!("19991231235959{}Z", encoded).as_bytes());
+                assert_eq!(
+                    time.to_string(),
+                    format!("1999-12-31 23:59:59{}Z", displayed)
+                );
+                let (_, time2) = GeneralizedTime::from_der(&v).expect("parsing failed");
+                assert_eq!(time2.0.millisecond.unwrap_or(0), *ms);
+            }
+        }
+
+        #[test]
+        fn tober_generalizedtime_offset() {
+            // (input, encoded in UTC, displayed)
+            let tests = [
+                (
+                    "20240101003000+0100",
+                    "20231231233000Z",
+                    "2024-01-01 00:30:00+0100",
+                ),
+                (
+                    "20240101003000-0100",
+                    "20240101013000Z",
+                    "2024-01-01 00:30:00-0100",
+                ),
+                (
+                    "20240101003000+0030",
+                    "20240101000000Z",
+                    "2024-01-01 00:30:00+0030",
+                ),
+                (
+                    "20240101003000-0030",
+                    "20240101010000Z",
+                    "2024-01-01 00:30:00-0030",
+                ),
+                (
+                    "20240101003000+0000",
+                    "20240101003000Z",
+                    "2024-01-01 00:30:00+0000",
+                ),
+            ];
+            for (input, encoded, displayed) in tests.iter() {
+                let time = GeneralizedTime::from_bytes(input.as_bytes()).expect("parsing failed");
+                assert_eq!(&time.to_string(), displayed);
+                let v = time.to_der_vec().expect("serialization failed");
+                assert_eq!(&v[2..], encoded.as_bytes());
+                #[cfg(feature = "datetime")]
+                {
+                    let (_, time2) = GeneralizedTime::from_der(&v).expect("parsing failed");
+                    assert_eq!(time.utc_datetime(), time2.utc_datetime());
+                }
+            }
+        }
+
+        #[test]
+        fn tober_generalizedtime_year_out_of_range() {
+            for input in ["99991231235959-0100", "00000101000000+0100"].iter() {
+                let time = GeneralizedTime::from_bytes(input.as_bytes()).expect("parsing failed");
+                assert!(time.to_der_vec().is_err());
+            }
         }
     }
 }

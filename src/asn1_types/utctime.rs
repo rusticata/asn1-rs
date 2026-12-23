@@ -55,15 +55,8 @@ impl UtcTime {
         }
         let tz = match rem {
             [b'Z'] => ASN1TimeZone::Z,
-            [b'+', h1, h2, m1, m2] => {
-                let hh = decode_decimal(Self::TAG, *h1, *h2)?;
-                let mm = decode_decimal(Self::TAG, *m1, *m2)?;
-                ASN1TimeZone::Offset(hh as i8, mm as i8)
-            }
-            [b'-', h1, h2, m1, m2] => {
-                let hh = decode_decimal(Self::TAG, *h1, *h2)?;
-                let mm = decode_decimal(Self::TAG, *m1, *m2)?;
-                ASN1TimeZone::Offset(-(hh as i8), mm as i8)
+            [sign @ (b'+' | b'-'), h1, h2, m1, m2] => {
+                decode_offset(Self::TAG, *sign == b'-', [*h1, *h2, *m1, *m2])?
             }
             _ => return Err(Self::TAG.invalid_value("malformed time string: no time zone")),
         };
@@ -200,7 +193,7 @@ impl fmt::Display for UtcTime {
                 dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second
             ),
             ASN1TimeZone::Offset(hh, mm) => {
-                let (s, hh) = if hh > 0 { ('+', hh) } else { ('-', -hh) };
+                let (s, hh, mm) = split_offset(hh, mm);
                 write!(
                     f,
                     "{:04}-{:02}-{:02} {:02}:{:02}:{:02}{}{:02}{:02}",
@@ -240,10 +233,18 @@ const _: () = {
         }
 
         fn ber_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
+            // only the two low-order digits of the year are encoded. Add a century, so the year
+            // before 00 is 99
+            let mut dt = self.0.clone();
+            dt.year = 2000 + dt.year % 100;
+            let dt = dt
+                .to_utc()
+                .ok_or_else(|| Self::TAG.invalid_value("year out of range"))?;
+            let year = dt.year % 100;
             write!(
                 target,
                 "{:02}{:02}{:02}{:02}{:02}{:02}Z",
-                self.0.year, self.0.month, self.0.day, self.0.hour, self.0.minute, self.0.second,
+                year, dt.month, dt.day, dt.hour, dt.minute, dt.second,
             )?;
             // write_fmt returns (), see above for length value
             Ok(13)
@@ -312,7 +313,7 @@ mod tests {
     mod tests_std {
         use hex_literal::hex;
 
-        use crate::{ASN1DateTime, ToBer, UtcTime};
+        use crate::{ASN1DateTime, ToBer, ToDer, UtcTime};
 
         #[test]
         fn tober_utctime() {
@@ -322,6 +323,53 @@ mod tests {
             time.ber_encode(&mut v).expect("serialization failed");
             let expected = &[&hex!("17 0d") as &[u8], b"131202142923Z"].concat();
             assert_eq!(&v, expected);
+        }
+
+        #[test]
+        fn tober_utctime_offset() {
+            // (input, encoded in UTC, displayed)
+            let tests = [
+                (
+                    "240101003000+0100",
+                    "231231233000Z",
+                    "0024-01-01 00:30:00+0100",
+                ),
+                (
+                    "240101003000-0030",
+                    "240101010000Z",
+                    "0024-01-01 00:30:00-0030",
+                ),
+                (
+                    "240101003000+0030",
+                    "240101000000Z",
+                    "0024-01-01 00:30:00+0030",
+                ),
+                (
+                    "000101003000+0100",
+                    "991231233000Z",
+                    "0000-01-01 00:30:00+0100",
+                ),
+                (
+                    "991231233000-0100",
+                    "000101003000Z",
+                    "0099-12-31 23:30:00-0100",
+                ),
+            ];
+            for (input, encoded, displayed) in tests.iter() {
+                let time = UtcTime::from_bytes(input.as_bytes()).expect("parsing failed");
+                assert_eq!(&time.to_string(), displayed);
+                let v = time.to_der_vec().expect("serialization failed");
+                assert_eq!(&v[2..], encoded.as_bytes());
+            }
+        }
+
+        #[test]
+        fn tober_utctime_four_digit_year() {
+            let datetime = ASN1DateTime::new(2013, 12, 2, 14, 29, 23, None, crate::ASN1TimeZone::Z);
+            let v = UtcTime::new(datetime)
+                .to_der_vec()
+                .expect("serialization failed");
+            assert_eq!(v, [&hex!("17 0d") as &[u8], b"131202142923Z"].concat());
         }
     }
 }
