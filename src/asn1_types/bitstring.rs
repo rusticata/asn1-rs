@@ -26,7 +26,7 @@ impl BitString {
     pub fn new(unused_bits: u8, s: &[u8]) -> Self {
         let unused_bits = usize::from(unused_bits);
         let mut bitvec = BitVec::from_slice(s);
-        assert!(unused_bits < 8 && unused_bits < bitvec.len());
+        assert!(unused_bits < 8 && unused_bits <= bitvec.len());
         bitvec.truncate(bitvec.len() - unused_bits);
 
         BitString { bitvec }
@@ -78,7 +78,9 @@ impl_tryfrom_any!(BitString);
 
 impl From<&BitSlice<u8, Msb0>> for BitString {
     fn from(slice: &BitSlice<u8, Msb0>) -> Self {
-        let bitvec = BitVec::from_bitslice(slice);
+        let mut bitvec = BitVec::from_bitslice(slice);
+        // `from_bitslice` keeps the offset of the first bit in the source slice
+        bitvec.force_align();
         Self { bitvec }
     }
 }
@@ -199,7 +201,11 @@ const _: () = {
             let ignored = (8 * data.len()) - self.len();
             target.write_all(&[ignored as u8])?;
             // content
-            target.write_all(data)?;
+            if let Some((last, data)) = data.split_last() {
+                target.write_all(data)?;
+                // unused bits shall be set to zero in DER (X.690: 11.2.1)
+                target.write_all(&[last & (0xff << ignored)])?;
+            }
 
             Ok(1 + data.len())
         }
@@ -227,6 +233,13 @@ mod tests {
         assert!(obj.is_set(7));
         assert!(!obj.is_set(9));
         assert!(obj.is_set(17));
+    }
+
+    #[test]
+    fn test_bitstring_new_empty() {
+        let obj = BitString::new(0, &[]);
+        assert!(obj.is_empty());
+        assert_eq!(obj, BitString::default());
     }
 
     #[test]
@@ -286,7 +299,7 @@ mod tests {
         use bitvec::{bits, order::Msb0};
         use hex_literal::hex;
 
-        use crate::{BitString, ToBer};
+        use crate::{BitString, FromDer, ToBer, ToDer};
 
         #[test]
         fn tober_bitstring() {
@@ -295,6 +308,34 @@ mod tests {
             let mut v: Vec<u8> = Vec::new();
             bitstring.ber_encode(&mut v).expect("serialization failed");
             assert_eq!(&v, &hex! {"03020049"});
+        }
+
+        #[test]
+        fn tober_bitstring_unaligned() {
+            // source slice does not start on a byte boundary
+            let bits = bits![u8, Msb0; 1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 1];
+            let bitstring = BitString::from(&bits[3..]);
+            assert_eq!(bitstring.as_raw_slice(), &hex!("49"));
+            let v = bitstring.to_ber_vec().expect("serialization failed");
+            assert_eq!(&v, &hex! {"0302 0049"});
+
+            let bitstring = BitString::from(&bits[2..6]);
+            let v = bitstring.to_ber_vec().expect("serialization failed");
+            assert_eq!(&v, &hex! {"0302 04a0"});
+        }
+
+        #[test]
+        fn toder_bitstring_unused_bits() {
+            let bitstring = BitString::new(4, &hex!("ff ff"));
+            let v = bitstring.to_der_vec().expect("serialization failed");
+            assert_eq!(&v, &hex! {"0303 04 fff0"});
+            let (_, bitstring2) = BitString::from_der(&v).expect("parsing failed");
+            assert_eq!(bitstring, bitstring2);
+
+            let v = BitString::default()
+                .to_der_vec()
+                .expect("serialization failed");
+            assert_eq!(&v, &hex! {"0301 00"});
         }
     }
 }
