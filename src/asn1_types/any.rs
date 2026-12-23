@@ -246,6 +246,9 @@ macro_rules! impl_any_into {
         #[doc = $asn1]
         #[doc = "`)."]
         pub fn $fn_name(self) -> Result<$ty> {
+            if !<$ty as DynTagged>::accept_tag(self.tag()) {
+                return Err(Error::unexpected_tag(None, self.tag()));
+            }
             let (_, obj) =
                 <$ty>::from_ber_content(&self.header, self.data).map_err(Error::from_nom_berr)?;
             Ok(obj)
@@ -266,6 +269,9 @@ macro_rules! impl_any_as {
         #[doc = "\n\nNote: this method makes shallow copies of `header` and `data`."]
         #[inline]
         pub fn $fn_name(&self) -> Result<$ty> {
+            if !<$ty as DynTagged>::accept_tag(self.tag()) {
+                return Err(Error::unexpected_tag(None, self.tag()));
+            }
             // This clone is cheap
             let data = self.data.clone();
             let (_, obj) =
