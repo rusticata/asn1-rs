@@ -129,9 +129,15 @@ const _: () = {
         }
 
         fn der_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
-            self.iter().try_fold(0, |acc, t| {
-                let sz = t.der_encode(target)?;
-                Ok(acc + sz)
+            // components are ordered by tag (X.690: 10.3)
+            let mut items = self
+                .iter()
+                .map(|t| Ok((t.class() as u8, t.tag().0, t.to_der_vec()?)))
+                .collect::<SerializeResult<Vec<_>>>()?;
+            items.sort_unstable();
+            items.iter().try_fold(0, |acc, (_, _, item)| {
+                target.write_all(item)?;
+                Ok(acc + item.len())
             })
         }
 
@@ -195,7 +201,7 @@ mod tests {
 
         use hex_literal::hex;
 
-        use crate::{Any, AnySet, Tag, ToBer};
+        use crate::{Any, AnySet, Class, Header, Length, Tag, ToBer, ToDer};
 
         #[test]
         fn tober_anyset() {
@@ -216,6 +222,26 @@ mod tests {
                 0203 010001
                 0404 01020304"}
             );
+        }
+
+        #[test]
+        fn toder_anyset_order() {
+            // components are sorted by class, then by tag number
+            let ctx = Header::new(Class::ContextSpecific, false, Tag(0), Length::Definite(1));
+            let set = AnySet::from_iter(vec![
+                Any::new(ctx, (&hex!("ff")).into()),
+                Any::from_tag_and_data(Tag::NumericString, (&hex!("31")).into()),
+                Any::new(
+                    Header::new_simple(Tag::Sequence)
+                        .with_constructed(true)
+                        .with_length(Length::Definite(0)),
+                    (&[]).into(),
+                ),
+                Any::from_tag_and_data(Tag::Integer, (&hex!("02")).into()),
+                Any::from_tag_and_data(Tag::Integer, (&hex!("01")).into()),
+            ]);
+            let v = set.to_der_vec().expect("serialization failed");
+            assert_eq!(&v, &hex!("31 0e 020101 020102 3000 120131 8001ff"));
         }
     }
 }

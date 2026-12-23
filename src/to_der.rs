@@ -241,3 +241,24 @@ where
 {
     iter.map(|t| t.der_total_len()).sum()
 }
+
+/// Encode the components of a `SET OF` (DER) and write them to the writer `target`
+///
+/// The encodings of the components are written in ascending order (X.690: 11.6)
+///
+/// Returns the number of bytes written
+pub(crate) fn der_write_set_of<T, IT, W>(iter: IT, target: &mut W) -> SerializeResult<usize>
+where
+    T: ToDer,
+    IT: Iterator<Item = T>,
+    W: Write,
+{
+    let mut items = iter
+        .map(|t| t.to_der_vec())
+        .collect::<SerializeResult<Vec<_>>>()?;
+    items.sort_unstable();
+    items.iter().try_fold(0, |acc, item| {
+        target.write_all(item)?;
+        Ok(acc + item.len())
+    })
+}
