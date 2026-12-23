@@ -61,13 +61,13 @@ impl<'i> BerParser<'i> for UniversalString<'i> {
     ) -> IResult<Input<'i>, Self, Self::Error> {
         // Encoding shall either be primitive or constructed (X.690: 8.20)
         let (rem, data) = if header.is_constructed() {
-            let (rem, data) = input.take_split(input.len());
-            (rem, Cow::Borrowed(data.as_bytes2()))
-        } else {
+            // segments are encoded as OCTET STRING (X.690: 8.21)
             let (rem, s) =
                 parse_ber_segmented::<OctetString>(header, input, OCTETSTRING_MAX_RECURSION)?;
-            let s = s.into_cow();
-            (rem, s)
+            (rem, s.into_cow())
+        } else {
+            let (rem, data) = input.take_split(input.len());
+            (rem, Cow::Borrowed(data.as_bytes2()))
         };
 
         if data.len() % 4 != 0 {
@@ -137,15 +137,15 @@ const _: () = {
 
         fn ber_content_len(&self) -> Length {
             // UCS-4: 4 bytes per character
-            let sz = self.data.len() * 4;
+            let sz = self.data.chars().count() * 4;
             Length::Definite(sz)
         }
 
         fn ber_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
-            self.data
-                .chars()
-                .try_for_each(|c| target.write_all(&(c as u32).to_be_bytes()[..]))?;
-            Ok(self.data.len() * 4)
+            self.data.chars().try_fold(0, |acc, c| {
+                target.write_all(&(c as u32).to_be_bytes()[..])?;
+                Ok(acc + 4)
+            })
         }
 
         fn ber_tag_info(&self) -> (Class, bool, Tag) {
@@ -178,6 +178,25 @@ mod tests {
         assert_eq!(result.as_ref(), "abcd");
     }
 
+    #[test]
+    fn parse_ber_universalstring_constructed() {
+        let input = &hex!("3c 0c 0402 0000 0406 0061 00000062");
+        let (rem, result) = UniversalString::parse_ber(input.into()).expect("parsing failed");
+        assert!(rem.is_empty());
+        assert_eq!(result.as_ref(), "ab");
+        // constructed is not allowed in DER
+        let input = &hex!("3c 06 0404 00000061");
+        let _ = UniversalString::parse_der(input.into()).expect_err("constructed");
+    }
+
+    #[test]
+    fn parse_universalstring_empty() {
+        let input = &hex!("1c 00");
+        let (rem, result) = UniversalString::parse_der(input.into()).expect("parsing failed");
+        assert!(rem.is_empty());
+        assert_eq!(result.as_ref(), "");
+    }
+
     #[cfg(feature = "std")]
     mod tests_std {
         use hex_literal::hex;
@@ -190,6 +209,15 @@ mod tests {
             let mut v: Vec<u8> = Vec::new();
             s.ber_encode(&mut v).expect("serialization failed");
             assert_eq!(&v, &hex! {"1C 10 00000061 00000062 00000063 00000064"});
+        }
+
+        #[test]
+        fn tober_universalstring_non_ascii() {
+            let s = UniversalString::new("aé€");
+            let mut v: Vec<u8> = Vec::new();
+            let sz = s.ber_encode(&mut v).expect("serialization failed");
+            assert_eq!(&v, &hex! {"1C 0c 00000061 000000e9 000020ac"});
+            assert_eq!(sz, v.len());
         }
     }
 }
