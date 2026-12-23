@@ -156,12 +156,16 @@ impl<T> DynTagged for Option<T>
 where
     T: DynTagged,
 {
+    fn class(&self) -> Class {
+        self.as_ref().map_or(Class::Universal, |t| t.class())
+    }
+
+    fn constructed(&self) -> bool {
+        self.as_ref().is_some_and(|t| t.constructed())
+    }
+
     fn tag(&self) -> Tag {
-        if self.is_some() {
-            self.tag()
-        } else {
-            Tag(0)
-        }
+        self.as_ref().map_or(Tag(0), |t| t.tag())
     }
 
     fn accept_tag(tag: Tag) -> bool {
@@ -186,6 +190,14 @@ const _: () = {
             }
         }
 
+        fn ber_total_len(&self) -> Length {
+            match self {
+                Some(t) => t.ber_total_len(),
+                // absent value: nothing is written, not even a header
+                None => Length::Definite(0),
+            }
+        }
+
         fn ber_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
             match self {
                 Some(t) => t.ber_write_content(target),
@@ -194,12 +206,39 @@ const _: () = {
         }
 
         fn ber_tag_info(&self) -> (Class, bool, Tag) {
-            (self.class(), self.constructed(), self.tag())
+            match self {
+                Some(t) => t.ber_tag_info(),
+                None => (self.class(), self.constructed(), self.tag()),
+            }
         }
 
         fn ber_encode<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
             match self {
                 Some(t) => t.ber_encode(target),
+                None => Ok(0),
+            }
+        }
+
+        fn ber_encode_tagged_explicit<W: Write>(
+            &self,
+            class: Class,
+            tag_number: u32,
+            target: &mut W,
+        ) -> SerializeResult<usize> {
+            match self {
+                Some(t) => t.ber_encode_tagged_explicit(class, tag_number, target),
+                None => Ok(0),
+            }
+        }
+
+        fn ber_encode_tagged_implicit<W: Write>(
+            &self,
+            class: Class,
+            tag_number: u32,
+            target: &mut W,
+        ) -> SerializeResult<usize> {
+            match self {
+                Some(t) => t.ber_encode_tagged_implicit(class, tag_number, target),
                 None => Ok(0),
             }
         }
@@ -218,6 +257,14 @@ const _: () = {
             }
         }
 
+        fn der_total_len(&self) -> Length {
+            match self {
+                Some(t) => t.der_total_len(),
+                // absent value: nothing is written, not even a header
+                None => Length::Definite(0),
+            }
+        }
+
         fn der_write_content<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
             match self {
                 Some(t) => t.der_write_content(target),
@@ -226,12 +273,39 @@ const _: () = {
         }
 
         fn der_tag_info(&self) -> (Class, bool, Tag) {
-            (self.class(), self.constructed(), self.tag())
+            match self {
+                Some(t) => t.der_tag_info(),
+                None => (self.class(), self.constructed(), self.tag()),
+            }
         }
 
         fn der_encode<W: Write>(&self, target: &mut W) -> SerializeResult<usize> {
             match self {
                 Some(t) => t.der_encode(target),
+                None => Ok(0),
+            }
+        }
+
+        fn der_encode_tagged_explicit<W: Write>(
+            &self,
+            class: Class,
+            tag_number: u32,
+            target: &mut W,
+        ) -> SerializeResult<usize> {
+            match self {
+                Some(t) => t.der_encode_tagged_explicit(class, tag_number, target),
+                None => Ok(0),
+            }
+        }
+
+        fn der_encode_tagged_implicit<W: Write>(
+            &self,
+            class: Class,
+            tag_number: u32,
+            target: &mut W,
+        ) -> SerializeResult<usize> {
+            match self {
+                Some(t) => t.der_encode_tagged_implicit(class, tag_number, target),
                 None => Ok(0),
             }
         }

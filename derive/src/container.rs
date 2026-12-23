@@ -527,9 +527,11 @@ impl Container {
                     // TAGGED EXPLICIT: add length required to encode tag header
                     let tag = u32::from(tag);
                     quote! {
-                        #acc
-                            + asn1_rs::ber_header_length(asn1_rs::Tag(#tag), #bi.#total_len()).unwrap_or_default()
-                            + #bi.#total_len()
+                        #acc + match #bi.#total_len() {
+                            // absent OPTIONAL field: nothing is written
+                            asn1_rs::Length::Definite(0) => asn1_rs::Length::Definite(0),
+                            len => asn1_rs::ber_total_length(asn1_rs::Tag(#tag), len),
+                        }
                     }
                 }
                 Some((Asn1TagKind::Implicit, _class, tag)) => {
@@ -538,9 +540,11 @@ impl Container {
                     // (implicit tag, object tag) is long and the other is not
                     let tag = u32::from(tag);
                     quote! {
-                        #acc
-                            + asn1_rs::ber_header_length(asn1_rs::Tag(#tag), #bi.#total_len()).unwrap_or_default()
-                            + #bi.#content_len()
+                        #acc + match #bi.#total_len() {
+                            // absent OPTIONAL field: nothing is written
+                            asn1_rs::Length::Definite(0) => asn1_rs::Length::Definite(0),
+                            _ => asn1_rs::ber_total_length(asn1_rs::Tag(#tag), #bi.#content_len()),
+                        }
                     }
                 }
                 None => quote! {
