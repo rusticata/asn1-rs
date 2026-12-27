@@ -9,7 +9,7 @@ error[E0599]: no variant, associated function, or constant named `parse_der` fou
    |
    = help: items from traits can only be used if the trait is implemented and in scope
    = note: the following trait defines an item `parse_der`, perhaps you need to implement it:
-           candidate #1: `derive_choice_explicit_attributes_no_der::_::asn1_rs::DerParser`
+           candidate #1: `asn1_rs::DerParser`
 help: there is an associated function `parse_ber` with a similar name
    |
 22 -     let _ = MyEnum::parse_der(Input::from(Input::from(bytes))).expect("parsing DER failed");

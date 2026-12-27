@@ -52,6 +52,12 @@ impl Options {
             }
         }
 
+        // Encoders use std::io::Write. Check the feature forwarded by asn1-rs
+        // here, since a cfg in the expansion would check the caller's features.
+        if !cfg!(feature = "std") {
+            options.encoders.clear();
+        }
+
         Ok(options)
     }
 }

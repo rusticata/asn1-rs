@@ -1,6 +1,6 @@
+extern crate asn1_rs;
 use asn1_rs::*;
 use hex_literal::hex;
-
 fn derive_choice_explicit_attributes_no_der() {
     #[derive(Debug, PartialEq)]
     //

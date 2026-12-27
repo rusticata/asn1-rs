@@ -44,7 +44,7 @@ bigint = ["num-bigint"]
 datetime = ["time"]
 debug = ["std", "log"]
 serialize = ["cookie-factory"]
-std = []
+std = ["asn1-rs-derive/std"]
 trace = ["debug"]
 
 [dependencies]
