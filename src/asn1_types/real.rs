@@ -213,11 +213,18 @@ fn decode_real(header: &Header, bytes: &[u8]) -> Result<Real, InnerError> {
         // binary encoding (X.690 section 8.5.6)
         // format of exponent
         let (n, rem) = match first & 0x03 {
-            4 => {
+            3 => {
                 let (b, rem) = rem
                     .split_first()
                     .ok_or_else(|| Error::Incomplete(Needed::new(1)))?;
-                (*b as usize, rem)
+                let n = *b as usize;
+                if n == 0 {
+                    return Err(InnerError::invalid_value(
+                        header.tag,
+                        "Invalid float value(exponent)",
+                    ));
+                }
+                (n, rem)
             }
             b => (b as usize + 1, rem),
         };
@@ -227,7 +234,7 @@ fn decode_real(header: &Header, bytes: &[u8]) -> Result<Real, InnerError> {
                 "Invalid float value(exponent)",
             ));
         }
-        // n cannot be 0 (see the +1 above)
+        // n cannot be 0 (checked above)
         let (eo, rem) = rem.split_at(n);
         // so 'eo' cannot be empty
         let mut e = if eo[0] & 0x80 != 0 { -1 } else { 0 };
@@ -576,6 +583,25 @@ mod tests {
         let epsilon = 1e-311_f64;
         assert!((result.f64() - 2.67e-307).abs() < epsilon);
         assert_eq!(rem.as_bytes2(), &[0xff, 0xff]);
+        // 4 octets for exponent (variable-length exponent form)
+        let input = Input::from(&hex!("09 07 83 01 02 03 05 07 09"));
+        let (rem, result) = Real::parse_ber(input).expect("parsing failed");
+        assert_eq!(result, Real::binary(50661129.0, 2, 2));
+        assert_eq!(result.f64(), 202644516.0);
+        assert!(rem.as_bytes2().is_empty());
+        // minimum exponent length in the variable-length exponent form
+        let input = Input::from(&hex!("09 04 83 01 02 01"));
+        let (rem, result) = Real::parse_ber(input).expect("parsing failed");
+        assert_eq!(result, Real::binary(1.0, 2, 2));
+        assert_eq!(result.f64(), 4.0);
+        assert!(rem.as_bytes2().is_empty());
+    }
+
+    #[test]
+    fn parse_ber_real_binary_invalid_exponent_length() {
+        // The exponent length X in the variable-length form must be at least one
+        let input = Input::from(&hex!("09 06 83 00 01 02 03 04"));
+        assert!(Real::parse_ber(input).is_err());
     }
 
     #[test]
@@ -611,7 +637,7 @@ mod tests {
     mod tests_std {
         use hex_literal::hex;
 
-        use crate::{Real, ToBer};
+        use crate::{BerParser, Input, Real, ToBer};
 
         #[test]
         fn tober_real_binary() {
@@ -660,6 +686,10 @@ mod tests {
             let mut v = Vec::new();
             r.ber_encode(&mut v).expect("serialization failed");
             assert_eq!(&v, &hex!("09 07 c3 04 04 8d 15 9c 01"));
+            let input = Input::from(&v[..]);
+            let (rem, decoded) = Real::parse_ber(input).expect("parsing failed");
+            assert!(rem.as_bytes2().is_empty());
+            assert_eq!(decoded, r);
         }
 
         #[test]
