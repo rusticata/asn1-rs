@@ -680,7 +680,6 @@ impl Container {
         let ts = s.gen_impl(quote! {
             extern crate asn1_rs;
 
-            #[cfg(feature = "std")]
             gen impl asn1_rs::#tober for @Self where #(#wh)+* {
                 type Encoder = asn1_rs::BerGenericEncoder;
 

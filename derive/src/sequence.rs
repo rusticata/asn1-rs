@@ -251,3 +251,13 @@ pub(crate) fn derive_tober_container(
     }
     Ok(ts)
 }
+
+#[test]
+fn toder_sequence_uses_dependency_features() {
+    let input: syn::DeriveInput = syn::parse_quote! {
+        struct Record { value: u32 }
+    };
+    let tokens = derive_toder_sequence(synstructure::Structure::new(&input)).unwrap();
+    assert_eq!(tokens.is_empty(), !cfg!(feature = "std"));
+    assert!(!tokens.to_string().contains("cfg"));
+}
