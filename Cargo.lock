@@ -9,7 +9,6 @@ dependencies = [
  "asn1-rs-derive",
  "asn1-rs-impl",
  "bitvec",
- "colored",
  "cookie-factory",
  "displaydoc",
  "hex-literal",
@@ -22,6 +21,7 @@ dependencies = [
  "simplelog",
  "thiserror",
  "time",
+ "tinto",
  "trybuild",
 ]
 
@@ -66,15 +66,6 @@ dependencies = [
  "radium",
  "tap",
  "wyz",
-]
-
-[[package]]
-name = "colored"
-version = "3.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
-dependencies = [
- "windows-sys",
 ]
 
 [[package]]
@@ -506,6 +497,15 @@ checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
 dependencies = [
  "num-conv",
  "time-core",
+]
+
+[[package]]
+name = "tinto"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d437f93ed6f39fa1459c523289560a9db62ead1b1e13f445784d22c89b7a3136"
+dependencies = [
+ "windows-sys",
 ]
 
 [[package]]
